@@ -112,6 +112,10 @@ python tools/test.py           # both apps against a simulated band
 
 The file format is described at the top of [band/reader.c](band/reader.c).
 
+## More for the Galaxy Fit3
+
+[Ask AI](https://github.com/z4hida1i/fit3-ask-ai): type, swipe or handwrite a question on the band and read the AI's answer there.
+
 ## Credits
 
 Built on [fit3-toolkit](https://github.com/yksen/fit3-toolkit) by yksen and ideas from [Fit3-Workbench](https://github.com/gustavollps/Fit3-Workbench). JPEG decoding by ChaN's TJpgDec.
