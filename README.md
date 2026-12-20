@@ -1,6 +1,8 @@
 # Fit3 Reader
 
-Read PDFs, books, documents, notes and pictures on a **Samsung Galaxy Fit3**. Share a file from your Android phone, then read it on the band, even when the phone is away.
+Fit3 Reader is a free, open-source document and ebook reader for the **Samsung Galaxy Fit3** (Galaxy Fit 3, SM-R390). It opens PDF, EPUB, DOCX, TXT, notes and pictures. Share a file from your Android phone, then read it on the band, even when the phone is away.
+
+It is a community app: the band must already run the unofficial app hub from fit3-toolkit or Fit3-Workbench. It does not work on a stock Galaxy Fit3.
 
 ![Reader on the band](docs/band.png)
 
@@ -87,6 +89,16 @@ The phone app has no internet permission, no ads and no tracking. Documents are 
 - Photos inside a cleaned scan lose some light tones. Choose *Leave as they are* for those.
 
 Ideas for later: automatic page turning, bookmarks and chapters. Reports and requests are welcome in [Issues](../../issues); please include your firmware version and phone.
+
+## Questions
+
+**Can the Galaxy Fit3 read PDF or EPUB files?** Not as sold. With the app hub from fit3-toolkit or Fit3-Workbench and this app, yes.
+
+**Can I read without the phone?** Yes. Documents are stored on the band.
+
+**Is it in the Galaxy Store or Google Play?** No. Download it only from [Releases](https://github.com/z4hida1i/fit3-reader/releases).
+
+**Does it work on other bands?** No, only on the Galaxy Fit3 (SM-R390) with firmware R390XXU0AZA3.
 
 ## Build and test
 
