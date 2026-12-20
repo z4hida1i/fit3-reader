@@ -1,0 +1,92 @@
+# Fit3 Reader
+
+Read PDFs, books, documents, notes and pictures on a **Samsung Galaxy Fit3**. Share a file from your Android phone, then read it on the band, even when the phone is away.
+
+![Reader on the band](docs/band.png)
+
+*Drawn by the band app's own code in the PC simulator, with stand-in fonts.*
+
+## Download
+
+Get both files from [Releases](../../releases): `Reader-x.y.f3x` for the band and `Fit3-Reader-x.y.apk` for the phone.
+
+## You need
+
+- A Galaxy Fit3 (SM-R390) on firmware **R390XXU0AZA3** that already runs the app hub from [fit3-toolkit](https://github.com/yksen/fit3-toolkit) or a compatible firmware such as [Fit3-Workbench](https://github.com/gustavollps/Fit3-Workbench). Reader does not flash anything itself.
+- A phone with Android 10 or newer. Readable text from PDFs needs Android 15; older phones send PDF pages as pictures.
+
+## Install
+
+1. Install `Reader-x.y.f3x` in one of two ways:
+   - **Fit 3 Companion:** *Band > Band apps > Add custom app from a .f3x*. Type the version from the file name.
+   - **fit3-toolkit phone app:** the *Apps* tab.
+2. Open **Reader** on the band once. This creates its folder.
+3. Install the APK and allow **Nearby devices**.
+4. In any app choose **Share > Send to band**, or open Fit3 Reader and choose files. Start with something short.
+
+Let other apps finish their transfers first: the band serves one at a time.
+
+## What it reads
+
+| Kind | Files |
+|---|---|
+| Text | TXT, Markdown, CSV, HTML, pasted or shared text |
+| Documents | PDF, DOCX, PPTX, XLSX, ODT, EPUB |
+| Scans | PDF pages as pictures, cleaned and zoomable, up to 500 pages |
+| Pictures | JPEG, PNG, WebP, HEIC and others; long screenshots become several pages |
+
+The phone draws the letters, so Urdu, Arabic and any other language your phone can show works.
+
+## On the band
+
+| Do this | To |
+|---|---|
+| Swipe up or left, or tap the right edge | Next page |
+| Swipe down, or tap the left edge | Previous page |
+| Tap the middle | Show page number and zoom buttons |
+| Slide along the page number | Jump anywhere in the document |
+| Double tap | Zoom in or out, then drag to move |
+| Long press | Dark or light page |
+| Swipe right | Back to the list |
+| Long press a document in the list | Delete it |
+
+Each document opens where you stopped.
+
+## Storage
+
+You choose a limit of 20, 40 or 80 MB. When it is full, the documents you opened longest ago go first. Pinned ones stay. At most 20 documents.
+
+A page of text takes about 5 to 10 KB. A dense scanned page takes about 100 to 200 KB. Transfers are slow (fit3-toolkit measured 58 to 70 KB/s), so allow several minutes for a large scan.
+
+## Privacy
+
+The phone app has no internet permission, no ads and no tracking. Documents are not encrypted on the band, so anyone holding it can read them.
+
+## Status and limits
+
+- 1.0 has been used on one real Fit3. **1.1 has been tested in a PC simulator and an Android emulator, not yet on a real band.**
+- This is unofficial software running without a sandbox on modified firmware. Use it at your own risk.
+- If a transfer breaks and the next one fails too, restart the band.
+- Text size is chosen on the phone before sending. The band can only zoom.
+- Not supported: old `.doc`, `.xls` and `.ppt` files, PDFs with a password, files over 60 MB.
+- Photos inside a cleaned scan lose some light tones. Choose *Leave as they are* for those.
+
+Ideas for later: automatic page turning, bookmarks and chapters. Reports and requests are welcome in [Issues](../../issues); please include your firmware version and phone.
+
+## Build and test
+
+Needs Python 3 with Pillow, a JDK, Node.js, and the Android SDK with build-tools 36.0.0, platform 36 and an NDK. Only tried on Windows.
+
+```
+python tools/build_band.py     # build/Reader.f3x
+python tools/build_phone.py    # build/Fit3-Reader.apk, signed with your own new key
+python tools/test.py           # both apps against a simulated band
+```
+
+The file format is described at the top of [band/reader.c](band/reader.c).
+
+## Credits
+
+Built on [fit3-toolkit](https://github.com/yksen/fit3-toolkit) by yksen and ideas from [Fit3-Workbench](https://github.com/gustavollps/Fit3-Workbench). JPEG decoding by ChaN's TJpgDec. Written with the help of Claude Code.
+
+Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Not affiliated with or endorsed by Samsung.
