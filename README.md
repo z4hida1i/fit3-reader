@@ -52,6 +52,16 @@ The phone draws the letters, so Urdu, Arabic and any other language your phone c
 
 Each document opens where you stopped.
 
+## Scanned books
+
+A PDF made of page pictures needs no OCR. Reader keeps it as one document, up to 500 pages. Settings on the phone:
+
+- **PDF files:** *Exact pages* keeps every page as it looks. *Readable text* does the same by itself when a PDF has no text in it.
+- **Scanned pages:** *Clean up* turns grey or yellow paper white and the writing darker. *Leave as they are* keeps the page's own shades, for photos and drawings.
+- **Storage:** 80 MB for a long book.
+
+Keep the band close until the phone says it is done. If the connection breaks, the book has to be sent again from the start.
+
 ## Storage
 
 You choose a limit of 20, 40 or 80 MB. When it is full, the documents you opened longest ago go first. Pinned ones stay. At most 20 documents.
@@ -64,7 +74,7 @@ The phone app has no internet permission, no ads and no tracking. Documents are 
 
 ## Status and limits
 
-- 1.0 has been used on one real Fit3. **1.1 has been tested in a PC simulator and an Android emulator, not yet on a real band.**
+- 1.1 works on one real Fit3 with R390XXU0AZA3. It is also tested in a PC simulator and an Android emulator. Sending very large scans to a real band has not been tested yet.
 - This is unofficial software running without a sandbox on modified firmware. Use it at your own risk.
 - If a transfer breaks and the next one fails too, restart the band.
 - Text size is chosen on the phone before sending. The band can only zoom.
@@ -87,6 +97,6 @@ The file format is described at the top of [band/reader.c](band/reader.c).
 
 ## Credits
 
-Built on [fit3-toolkit](https://github.com/yksen/fit3-toolkit) by yksen and ideas from [Fit3-Workbench](https://github.com/gustavollps/Fit3-Workbench). JPEG decoding by ChaN's TJpgDec. Written with the help of Claude Code.
+Built on [fit3-toolkit](https://github.com/yksen/fit3-toolkit) by yksen and ideas from [Fit3-Workbench](https://github.com/gustavollps/Fit3-Workbench). JPEG decoding by ChaN's TJpgDec.
 
 Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Not affiliated with or endorsed by Samsung.
