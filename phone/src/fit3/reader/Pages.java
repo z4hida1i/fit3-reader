@@ -82,16 +82,19 @@ final class Pages {
 
     // ---- PDF ----
     private Format.Packed pdf(Uri uri, byte[] data, String title) throws IOException {
+        java.io.File[] old = ctx.getCacheDir().listFiles((d, f) -> f.startsWith("doc") && f.endsWith(".pdf")); if (old != null) for (java.io.File f : old) f.delete();        // left when the app was closed half-way
         java.io.File tmp = java.io.File.createTempFile("doc", ".pdf", ctx.getCacheDir());          // some apps share streams the renderer cannot seek in
         try {
             java.nio.file.Files.write(tmp.toPath(), data);
             try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY); PdfRenderer r = new PdfRenderer(fd)) {
                 int n = r.getPageCount();
                 if (!exactPdf && Build.VERSION.SDK_INT >= 35) {
-                    StringBuilder b = new StringBuilder();
-                    for (int i = 0; i < n; i++) { try (PdfRenderer.Page p = r.openPage(i)) { StringBuilder one = new StringBuilder(); for (PdfPageTextContent t : p.getTextContents()) one.append(t.getText()).append('\n'); b.append(Extract.reflow(one.toString())).append("\n\n"); } step.page(i, 2 * n); }
-                    if (b.toString().replaceAll("\\s", "").length() >= 25 * n) return text(b.toString(), title);
-                    note = "This PDF has no readable text, so its pages were sent as pictures.";
+                    StringBuilder b = new StringBuilder(); int blank = 0;
+                    for (int i = 0; i < n; i++) { try (PdfRenderer.Page p = r.openPage(i)) { StringBuilder one = new StringBuilder(); for (PdfPageTextContent t : p.getTextContents()) one.append(t.getText()).append('\n'); if (one.toString().trim().length() < 25) blank++; b.append(Extract.reflow(one.toString())).append("\n\n"); } step.page(i, 2 * n); }
+                    if (b.toString().replaceAll("\\s", "").length() >= 25 * n && blank * 2 <= n) {
+                        Format.Packed out = text(b.toString(), title); if (blank > 0) note = (note.isEmpty() ? "" : note + " ") + blank + (blank == 1 ? " page" : " pages") + " had little or no text. To see every page as it looks, choose Exact pages and send it again."; return out;
+                    }
+                    note = blank == n ? "This PDF has no readable text, so its pages were sent as pictures." : "Most pages of this PDF are pictures, so all were sent as pictures.";
                 }
                 Format.Packed out = new Format.Packed(title, PDF, 2);
                 for (int i = 0; i < n && !out.full(); i++) { try (PdfRenderer.Page p = r.openPage(i)) { out.add(pdfPage(p, cleanScans)); } step.page(i + 1, n); }

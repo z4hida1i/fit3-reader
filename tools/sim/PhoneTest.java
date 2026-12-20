@@ -24,7 +24,7 @@ public class PhoneTest {
         Band(Path dir) throws IOException { this.dir = dir; in = new PipedInputStream(phoneOut, 1 << 20); out = new PipedOutputStream(phoneIn); setDaemon(true); start(); }
         Path at(String p) { return dir.resolve(p.substring("/user/rd/".length())); }
         String word(int n) throws IOException { byte[] b = new byte[n]; for (int i = 0; i < n; i++) { int c = in.read(); if (c < 0) throw new EOFException(); b[i] = (byte) c; } return new String(b, StandardCharsets.ISO_8859_1); }
-        String rest() throws IOException { try { Thread.sleep(20); } catch (InterruptedException e) { } return word(in.available()); }
+        String rest() throws IOException { try { Thread.sleep(2); } catch (InterruptedException e) { } return word(in.available()); }
         void say(String s) throws IOException { out.write(s.getBytes(StandardCharsets.ISO_8859_1)); out.flush(); }
         static byte[] be(int v) { return new byte[]{(byte) (v >> 24), (byte) (v >> 16), (byte) (v >> 8), (byte) v}; }
         @Override public void run() {
@@ -85,8 +85,40 @@ public class PhoneTest {
         Arrays.fill(p, 0xffffff); ok(!Scan.useful(Scan.paper(p, w, h)), "white stays"); Arrays.fill(p, 0x202020); ok(!Scan.useful(Scan.paper(p, w, h)), "a dark page stays"); Scan.paper(new int[]{0}, 1, 1);
     }
 
+    static long disk(Path d, int slot) throws IOException { long n = 0; File[] f = d.toFile().listFiles(); for (File x : f) if (x.getName().startsWith(String.format("s%02d", slot))) n += x.length(); return n; }
+    static int named(Sync s, String t) { for (int i = 0; i < 20; i++) if (s.lib.live(i) && s.lib.ix.doc[i].title.equals(t)) return i; return -1; }
+
+    /** Everything that can go wrong half-way. The folder "broken" is then cleaned by the band's code in sim.mjs. */
+    static void broken(Path root) throws Exception {
+        Path d = root.resolve("broken"); Files.createDirectories(d); cache = null; Format.Packed book = doc("Book", 1, 16, 200); open(new Band(d)).send(doc("Keep", 1, 16, 5), 80_000_000, n -> {});
+        // goes on where it stopped, at every possible point, the index writes included
+        for (int at = 0; at < 60; at++) {
+            Path e = root.resolve("resume" + at); Files.createDirectories(e); cache = null; open(new Band(e)).send(doc("Keep", 1, 16, 5), 80_000_000, n -> {}); Sync.Resume r = new Sync.Resume(); Band c = new Band(e); c.cutAfter = at; Sync x = open(c); boolean cut = false; long[] sent = {0};
+            try { x.send(book, 80_000_000, n -> sent[0] += n, r); } catch (IOException z) { cut = true; }
+            if (cut) { int from = r.next; Band again = new Band(e); open(again).send(book, 80_000_000, n -> {}, r); if (from > 0) ok(!again.log.contains("write /user/rd/s01000.bin"), "does not start over"); }
+            x = open(new Band(e)); int i = named(x, "Book"); ok(i >= 0 && named(x, "Keep") >= 0 && x.lib.ix.doc[i].pages == 200, "complete after a break at " + at);
+            for (int k = 0; k < book.chunkCount(); k++) ok(Arrays.equals(Files.readAllBytes(e.resolve(String.format("s%02d%03d.bin", i, k))), book.chunk(k, x.lib.ix.doc[i].gen)), "chunk " + k); ok(x.lib.ix.doc[i].hw >= book.chunkCount(), "knows its size");
+            for (File f : e.toFile().listFiles()) f.delete(); Files.delete(e); if (!cut) break; ok(at < 59, "the cuts reached the end");
+        }
+        // given up: the same slot is used again, whatever comes next, and the rest is left to the band
+        Band c = new Band(d); Sync s = open(c); c.cutAfter = 12; final Sync s1 = s; fails(() -> s1.send(book, 80_000_000, n -> {})); ok(disk(d, 1) > 200_000, "left behind");
+        s = open(new Band(d)); ok(s.lib.ix.doc[1].flags == Format.BUSY && s.lib.ix.doc[1].hw == book.chunkCount(), "noted before sending"); ok(s.tidy() && !s.tidy(), "tidied once"); ok(s.lib.leftover(1) == book.bytes && s.lib.ix.doc[1].hw == 13 && s.lib.ix.doc[1].flags == 0, "for the band to clean");
+        s = open(new Band(d)); s.send(doc("Small", 1, 16, 5), 80_000_000, n -> {}); ok(named(s, "Small") == 1 && s.lib.ix.doc[1].hw == 13, "reuses it, and the band still cleans all of it");
+        // left by version 1.1, which noted nothing
+        c = new Band(d); s = open(c); c.cutAfter = 12; final Sync s2 = s; fails(() -> s2.send(book, 80_000_000, n -> {})); s = open(new Band(d)); s.lib.ix.doc[2].hw = 0; s.lib.ix.doc[2].bytes = 0; Files.write(d.resolve("index.bin"), s.lib.ix.encode()); s = open(new Band(d)); ok(s.tidy() && s.lib.ix.doc[2].hw == 250, "an unfinished transfer of 1.1 is found");
+        // a damaged index is written back by a refresh, with and without the phone's copy
+        Path e = root.resolve("index"); Files.createDirectories(e); cache = null; open(new Band(e)).send(doc("One", 1, 16, 2), 80_000_000, n -> {}); byte[] good = Files.readAllBytes(e.resolve("index.bin")); Files.write(e.resolve("index.bin"), Arrays.copyOf(good, 700)); s = open(new Band(e)); s.tidy(); ok(Arrays.equals(good, Files.readAllBytes(e.resolve("index.bin"))), "repaired");
+        Files.write(e.resolve("index.bin"), Arrays.copyOf(good, 700)); cache = null; s = open(new Band(e)); s.tidy(); Format.Index x = Format.Index.decode(Files.readAllBytes(e.resolve("index.bin"))); for (Format.Doc k : x.doc) ok(k.hw == 250 && k.pages == 0, "unknown leftovers are cleaned");
+        // the disk: removed documents still count until the band has emptied them
+        Format.Library l = new Format.Library(new Format.Index(), null); int mb = 1_000_000;
+        for (int i = 0; i < 4; i++) { Format.Packed p = doc("D" + i, 1, 16, 1); p.bytes = 20 * mb; l.commit(l.begin(p.bytes, 1, 80 * mb), p); } ok(l.used() == 80 * mb, "full");
+        Format.Index before = Format.Index.decode(l.ix.encode()); ok(l.begin(60 * mb, 100, 80 * mb) == Format.CLEAN_FIRST, "would not fit on the disk"); ok(l.used() == 20 * mb, "room is being made");
+        Format.State st = new Format.State(); for (int i = 0; i < 20; i++) { st.gen[i] = l.ix.doc[i].gen; st.flags[i] = Format.CLEANED; } l = new Format.Library(l.ix, st); int slot = l.begin(60 * mb, 100, 80 * mb); ok(slot >= 0 && l.ix.doc[slot].hw == 100, "fits once the band has cleaned");
+        l = new Format.Library(before, null); slot = l.begin(20 * mb, 10, 80 * mb); ok(slot == 0, "written over the document it replaces");
+    }
+
     public static void main(String[] a) throws Exception {
-        Sync.waitMs = 0; Path root = Paths.get(a[0]); Path d = root.resolve("main"); extract(); scan();
+        Sync.waitMs = 0; BandFiles.hurry = 50; Path root = Paths.get(a[0]); Path d = root.resolve("main"); extract(); scan();
         Random rnd = new Random(1); ByteArrayOutputStream vec = new ByteArrayOutputStream(); DataOutputStream v = new DataOutputStream(vec);
         for (int k = 0; k < 400; k++) { byte[] b = new byte[rnd.nextInt(k < 40 ? 30 : 3000)]; int m = rnd.nextInt(4); for (int i = 0; i < b.length; i++) b[i] = (byte) (m == 0 ? rnd.nextInt(256) : m == 1 ? 0 : m == 2 ? rnd.nextInt(2) : i / 20); byte[] z = Format.lz4(b); v.writeInt(z.length); v.writeInt(b.length); v.write(z); v.write(b); }
         Files.write(root.resolve("lz4.bin"), vec.toByteArray());
@@ -112,7 +144,8 @@ public class PhoneTest {
         fails(() -> cs.send(doc("Half", 1, 16, 40), 40_000_000, n -> {})); s = open(new Band(c)); live = 0; for (int i = 0; i < 20; i++) if (s.lib.live(i)) live++; ok(live == 1, "half a document is not listed"); s.send(doc("After", 1, 16, 2), 40_000_000, n -> {}); ok(open(new Band(c)).lib.used() > 0, "works again");
         // the index itself damaged while it was being written: the phone's copy is used
         Files.write(c.resolve("index.bin"), new byte[]{1, 2, 3}); s = open(new Band(c)); live = 0; for (int i = 0; i < 20; i++) if (s.lib.live(i)) live++; ok(live == 2, "recovers the index");
-        s.remove(s.lib.ix.doc[0].gen); 
+        s.remove(s.lib.ix.doc[0].gen);
+        broken(root);
         System.out.println("phone: " + done + " checks passed");
     }
 }

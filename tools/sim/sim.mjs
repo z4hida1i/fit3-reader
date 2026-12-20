@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Runs band/reader.c (compiled to WebAssembly) on the files PhoneTest.java left, touches it as a finger would, and saves what it draws.
-import fs from 'node:fs'; import path from 'node:path';
+import zlib from 'node:zlib'; import fs from 'node:fs'; import path from 'node:path';
 const [wasm, root, shots] = process.argv.slice(2);
 let M, X, files, now, counts, fds, writes, done = 0, log = [];
 const ok = (c, w) => { if (!c) throw new Error('FAILED: ' + w); done++; };
@@ -51,7 +51,9 @@ boot('main'); let t = texts(); ok(t.indexOf('Holiday picture') < t.indexOf('Exac
 
 // reading: taps, swipes, page numbers, the end, memory of the place
 boot('main'); run(3000); const w0 = writes.length; tap(...at('Short story')); ok(X.st(0) === 2 && X.st(4) === 1 && X.st(1) === 0, 'opened at page 1'); shot('text'); tap(230, 200); ok(X.st(1) === 1, 'tap right'); drag(120, 300, 120, 150); ok(X.st(1) === 2, 'swipe up'); drag(200, 200, 80, 205); ok(X.st(1) === 3, 'swipe left'); drag(120, 150, 120, 300); ok(X.st(1) === 2, 'swipe down'); tap(20, 200); tap(20, 200); tap(20, 200); ok(X.st(1) === 0 && counts[0] === 1, 'stops at the first page with a buzz');
-for (let i = 0; i < 40; i++) { tap(230, 200); ok(X.st(4) === 1, 'page ' + i); } ok(X.st(1) === 36, 'last page'); tap(128, 200); ok(X.st(5) === 1 && texts().includes('37 / 37'), 'controls'); shot('controls'); tap(128, 200); ok(X.st(5) === 0, 'controls gone'); tap(128, 200); drag(128, 28, 24, 30); ok(X.st(1) === 0 && X.st(0) === 2, 'sliding on the page number: first page'); tap(60, 28); ok(X.st(1) === 0, 'a tap there does not jump'); drag(40, 28, 128, 28); ok(X.st(1) === 18 && texts().includes('19 / 37'), 'middle'); drag(60, 28, 250, 28); ok(X.st(1) === 36 && X.st(4) === 1, 'last page'); tap(128, 200);
+for (let i = 0; i < 40; i++) { tap(230, 200); ok(X.st(4) === 1, 'page ' + i); } ok(X.st(1) === 36, 'last page'); tap(128, 200); ok(X.st(5) === 1 && texts().includes('37 / 37'), 'controls'); shot('controls'); tap(128, 200); ok(X.st(5) === 0, 'controls gone'); tap(128, 200); const press = (x, ms) => { X.touch(0, x, 360); now += 600; X.touch(3, x, 360); run(ms); X.touch(2, x, 360); run(200); };
+press(30, 660); ok(X.st(1) < 33 && X.st(1) > 25 && X.st(4) === 1, 'holding < goes back a few: ' + X.st(1)); press(30, 8000); ok(X.st(1) === 0 && texts().includes('1 / 37'), 'and stops at the first page'); press(225, 8000); ok(X.st(1) === 36, 'holding > runs to the end'); press(100, 600); ok(X.st(1) === 36, 'the others do not');
+drag(128, 28, 24, 30); ok(X.st(1) === 0 && X.st(0) === 2, 'sliding on the page number: first page'); tap(60, 28); ok(X.st(1) === 0, 'a tap there does not jump'); drag(40, 28, 128, 28); ok(X.st(1) === 18 && texts().includes('19 / 37'), 'middle'); drag(60, 28, 250, 28); ok(X.st(1) === 36 && X.st(4) === 1, 'last page'); tap(128, 200);
 ok(writes.length === w0, 'turning pages writes nothing');
 ok(X.app_back() === 1 && X.st(0) === 0, 'back to the list'); ok(writes.length === w0 + 1 && writes.at(-1).endsWith('state.bin'), 'one small write on leaving'); run(200); ok(texts()[1] === 'Short story about a fox' && texts().some(t => t.includes('at 37')), 'last read comes first'); ok(X.app_back() === 0, 'then leaves the app'); close();
 start(); tap(...at('Short story')); ok(X.st(1) === 36, 'opens where you stopped'); hold(128, 200); ok(X.st(6) === 1, 'light page'); shot('light'); close(); start(); tap(...at('Short story')); ok(X.st(6) === 1, 'light is remembered'); hold(128, 200); close();
@@ -66,6 +68,10 @@ start(); const before = size(); hold(...at('Short story')); ok(X.st(0) === 1, 'a
 
 // after the phone's own evictions: leftovers are emptied, what is listed still opens
 boot('quota'); run(30000); t = texts(); ok(t.includes('Doc 0') && t.includes('Many 29'), 'phone evictions'); tap(...at('Many 29')); ok(X.st(4) === 1, 'opens'); X.app_back(); close();
+// unfinished transfers the phone gave up: the band empties all of it and nothing else
+boot('broken'); ok([...files].some(([n, b]) => n.includes('/s02') && b.length), 'left over'); run(40000); t = texts(); ok(t.includes('Keep') && t.includes('Small') && !t.includes('Book'), 'only whole documents'); ok([...files].every(([n, b]) => !/s\d{5}/.test(n) || (b.length > 0) === /s0[01]000/.test(n)), 'space given back'); tap(...at('Small')); ok(X.st(4) === 1, 'still opens'); X.app_back(); run(200); tap(...at('Keep')); ok(X.st(4) === 1, 'this one too'); close();
+// the phone reuses a slot while a document is open and cleaning was not finished: hands off
+boot('main'); run(3000); hold(...at('Short story')); tap(...at('Delete')); X.open_rank(0); run(120); ok(X.st(0) === 2, 'reading'); { const ix = Buffer.from(files.get('/user/rd/index.bin')); ix.writeUInt32LE(ix.readUInt32LE(16) + 999, 16); ix.writeUInt16LE(0, 28); ix[16 + 18] = 2; ix.writeUInt32LE(zlib.crc32(ix.subarray(8)), 4); files.set('/user/rd/index.bin', ix); for (let i = 0; i < 3; i++) files.set('/user/rd/s0000' + i + '.bin', Buffer.from('new data')); now += 500; X.app_back(); run(6000); ok([0, 1, 2].every(i => files.get('/user/rd/s0000' + i + '.bin').length === 8), 'what the phone is sending is left alone'); } close();
 // a lost connection: the half document is not shown, the good ones open; then its slot is cleaned
 boot('cut'); run(3000); ok(!texts().includes('Half'), 'no half document'); tap(...at('After')); ok(X.st(4) === 1, 'good one opens'); close();
 

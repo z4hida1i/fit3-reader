@@ -15,6 +15,7 @@ import java.util.zip.CRC32;
 final class Format {
     static final int DOCS = 20, TITLE = 44, PACK_MAX = 220000, PIX_MAX = 417024, MAX_CHUNKS = 250;
     static final int PINNED = 1, BUSY = 2, DELETED = 1, CLEANED = 2;
+    static final int NO_ROOM = -1, CLEAN_FIRST = -2; static final long DISK_MAX = 95_000_000;      // of the about 110 MB a band has free
     static final String DIR = "/user/rd", INDEX = DIR + "/index.bin", STATE = DIR + "/state.bin";
     static final int INDEX_SIZE = 1296, STATE_SIZE = 256;
 
@@ -81,7 +82,21 @@ final class Format {
         long used() { long n = 0; for (int i = 0; i < DOCS; i++) if (live(i)) n += ix.doc[i].bytes; return n; }
         private int newGen() { int g = (int) (System.currentTimeMillis() / 1000); for (Doc d : ix.doc) if (d.gen >= g) g = d.gen + 1; return g; }
 
-        void remove(int i) { Doc d = ix.doc[i], n = new Doc(); n.gen = newGen(); n.hw = Math.max(d.hw, d.chunks); ix.doc[i] = n; }
+        /** The band has emptied every file of this slot and says so. */
+        private boolean cleaned(int i) { return !live(i) && st.gen[i] == ix.doc[i].gen && (st.flags[i] & CLEANED) != 0; }
+        /** Bytes a slot without a document may still take on the band. A removed or half-sent document keeps its size in the index until the band has cleaned it. */
+        long leftover(int i) { return live(i) || cleaned(i) ? 0 : ix.doc[i].bytes & 0xffffffffL; }
+
+        void remove(int i) { Doc d = ix.doc[i], n = new Doc(); boolean c = cleaned(i); n.gen = newGen(); n.hw = c ? 0 : Math.max(d.hw, d.chunks); n.bytes = c ? 0 : d.bytes; ix.doc[i] = n; }
+
+        /** Gives up documents whose transfer never finished, so the band cleans them. True when there were any. */
+        boolean release() {
+            boolean any = false;
+            for (int i = 0; i < DOCS; i++) if ((ix.doc[i].flags & BUSY) != 0) { any = true; Doc d = ix.doc[i]; if (d.bytes == 0) { d.hw = MAX_CHUNKS; d.bytes = 20_000_000; } remove(i); }      // version 1.1 did not note how much it was sending: look everywhere
+            return any;
+        }
+        /** Nothing is known about what the band holds: have it look through every slot. */
+        void suspectAll() { for (int i = 0; i < DOCS; i++) { remove(i); ix.doc[i].hw = MAX_CHUNKS; } }
 
         /** Slots to free, oldest first, so a document of `need` bytes fits under `quota`; null when pinned documents leave no room. */
         List<Integer> evict(long need, long quota) {
@@ -96,14 +111,15 @@ final class Format {
             return used + need <= quota && count < DOCS ? out : null;
         }
 
-        /** Makes room and reserves a slot: the index to write before the chunks. Returns the slot, or -1 when there is no room. */
-        int begin(long need, long quota) {
-            List<Integer> out = evict(need, quota); if (out == null) return -1;
+        /** Makes room and reserves a slot: the index to write before the chunks. Returns the slot, NO_ROOM, or CLEAN_FIRST when the band has to empty removed documents before this one fits. */
+        int begin(long need, int chunks, long quota) {
+            release(); List<Integer> out = evict(need, quota); if (out == null) return NO_ROOM;
             for (int i : out) remove(i);
-            for (int i = 0; i < DOCS; i++) ix.doc[i].flags &= ~BUSY;
             int slot = -1;
-            for (int i = 0; i < DOCS; i++) if (!live(i) && (slot < 0 || ix.doc[i].hw < ix.doc[slot].hw)) slot = i;     // the least used slot leaves the least to clean
-            remove(slot); ix.doc[slot].flags = BUSY; tick(); return slot;
+            for (int i = 0; i < DOCS; i++) if (!live(i) && (slot < 0 || leftover(i) > leftover(slot) || (leftover(i) == leftover(slot) && ix.doc[i].hw < ix.doc[slot].hw))) slot = i;     // writing over the largest leftover needs the least new space
+            long disk = used() + Math.max(need, leftover(slot)); for (int i = 0; i < DOCS; i++) if (i != slot) disk += leftover(i);
+            tick(); if (disk > DISK_MAX) return CLEAN_FIRST;
+            remove(slot); Doc d = ix.doc[slot]; d.flags = BUSY; d.hw = Math.max(d.hw, chunks); d.bytes = (int) Math.max(d.bytes, need); return slot;
         }
         private void tick() { ix.clock = Math.max(ix.clock, st.clock) + 1; }
 

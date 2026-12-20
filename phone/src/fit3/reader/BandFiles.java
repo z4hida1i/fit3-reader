@@ -14,12 +14,12 @@ import java.util.Arrays;
 final class BandFiles {
     interface Progress { void sent(int bytes) throws IOException; }
     static final class FolderMissing extends IOException { FolderMissing() { super("Open the Reader app on your band once, then try again."); } }
-    static final int BLOCK = 39600;
+    static final int BLOCK = 39600; static int hurry = 1;          // tests wait this many times shorter
     private final InputStream in; private final OutputStream out;
     BandFiles(InputStream in, OutputStream out) { this.in = in; this.out = out; }
 
     private static String check(String path) { if (!path.matches("/user/rd/(index|state|s[0-9]{5})\\.bin")) throw new IllegalArgumentException(path); return path; }
-    private static void pause(long ms) throws IOException { try { Thread.sleep(ms); } catch (InterruptedException e) { throw new IOException("Stopped."); } }
+    private static void pause(long ms) throws IOException { try { Thread.sleep(ms / hurry); } catch (InterruptedException e) { throw new IOException("Stopped."); } }
     private void send(byte[] b) throws IOException { out.write(b); out.flush(); }
     private void send(String s) throws IOException { send(s.getBytes(StandardCharsets.ISO_8859_1)); }
     private byte[] take(int n) throws IOException { byte[] b = new byte[n]; int at = 0; while (at < n) { int k = in.read(b, at, n - at); if (k < 0) throw new IOException("The band closed the connection."); at += k; } return b; }

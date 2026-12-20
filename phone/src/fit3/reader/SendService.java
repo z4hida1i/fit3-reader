@@ -46,7 +46,7 @@ public final class SendService extends Service {
     static void sendText(Context c, String text, String subject) {
         String first = subject != null && !subject.trim().isEmpty() ? subject : text.trim().split("\n", 2)[0]; add(c, null, x -> send(x, p -> p.text(text, Pages.title(first, "Note")), "text"));
     }
-    static void refresh(Context c) { add(c, null, x -> { session(x, s -> {}); say("", -1, false); }); }
+    static void refresh(Context c) { add(c, null, x -> { boolean[] any = {false}; session(x, s -> any[0] = s.tidy()); say(any[0] ? "An unfinished transfer was removed. Open Reader on the band to free its space." : "", -1, false); }); }
     static void remove(Context c, int gen) { add(c, null, x -> { session(x, s -> s.remove(gen)); say("Removed. The band frees the space next time you open Reader.", -1, false); }); }
     static void pin(Context c, int gen, boolean on) { add(c, null, x -> { session(x, s -> s.pin(gen, on)); say(on ? "Pinned: never removed automatically." : "Unpinned.", -1, false); }); }
 
@@ -58,10 +58,20 @@ public final class SendService extends Service {
         Pages pages = new Pages(c, textPx(c), prefs(c).getInt("pdf", 0) == 1, prefs(c).getInt("scan", 0) == 0, (done, of) -> { if (stop) throw new IOException("Stopped."); long now = System.currentTimeMillis(); if (now - t[0] > 200) { t[0] = now; say("Preparing " + name, (int) (100L * done / Math.max(1, of)), false); } });
         Format.Packed p;
         try { p = how.make(pages); } catch (OutOfMemoryError e) { throw new IOException("This file is too large for the phone to convert."); }
-        session(c, s -> {
-            long[] sent = {0}, at = {0}; say("Sending " + p.title + " (" + Sync.mb(p.bytes) + ")", 0, false);
-            s.send(p, quota(c), n -> { if (stop) throw new IOException("Stopped."); sent[0] += n; long now = System.currentTimeMillis(); if (now - at[0] > 200) { at[0] = now; say("Sending " + p.title + " (" + Sync.mb(p.bytes) + ")", (int) Math.min(100, 100 * sent[0] / Math.max(1, p.bytes)), false); } });
-        });
+        Sync.Resume r = new Sync.Resume(); long[] sent = {0}, at = {0}; String what = p.title + " (" + Sync.mb(p.bytes) + ")"; int failed = 0, reached = 0;
+        while (true) {
+            try {
+                session(c, s -> { sent[0] = r.sent; say((r.slot < 0 ? "Sending " : "Continuing ") + what, (int) (100 * sent[0] / Math.max(1, p.bytes)), false);
+                    s.send(p, quota(c), n -> { if (stop) throw new IOException("Stopped."); sent[0] += n; long now = System.currentTimeMillis(); if (now - at[0] > 200) { at[0] = now; say("Sending " + what, (int) Math.min(100, 100 * sent[0] / Math.max(1, p.bytes)), false); } }, r); });
+                break;
+            } catch (IOException e) {
+                if (stop && r.slot >= 0) { stop = false; say("Stopping", -1, false); try { session(c, Sync::tidy); } catch (IOException x) { /* the next connection does it */ } stop = true; }
+                if (r.next > reached) { reached = r.next; failed = 0; }
+                if (stop || r.slot < 0 || ++failed > 4) throw e;                            // nothing was sent yet, or no progress in five connections
+                say("Connection lost. Keep the band close: continuing " + what + " soon", -1, false);
+                for (int i = 0; i < 10 * failed; i++) { if (stop) throw new IOException("Stopped."); try { Thread.sleep(500); } catch (InterruptedException x) { throw new IOException("Stopped."); } }
+            }
+        }
         say("On your band: " + p.title + ", " + p.pages + (p.pages == 1 ? " page" : " pages") + (pages.note.isEmpty() ? "" : "\n" + pages.note), -1, false);
     }
 
@@ -113,9 +123,11 @@ public final class SendService extends Service {
         while (true) {
             Work w; synchronized (queue) { w = queue.poll(); }
             if (w == null) { main.post(() -> { synchronized (queue) { if (!queue.isEmpty()) { worker = new Thread(this::work); worker.start(); return; } } worker = null; busy = false; percent = -1; if (onChange != null) onChange.run(); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); }); return; }
+            android.os.PowerManager.WakeLock awake = getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "fit3reader:send"); awake.acquire(3_600_000L);      // a long book goes on with the screen off
             try { w.run(getApplicationContext()); }
             catch (IOException e) { say(stop ? "Stopped." : e.getMessage() == null || e.getMessage().contains("socket") || e.getMessage().contains("Broken pipe") ? "The connection to the band was lost. Keep the band close and try again. If it fails again, restart the band first." : e.getMessage(), -1, !stop); }
             catch (RuntimeException e) { android.util.Log.e("Fit3Reader", "job", e); say("Something went wrong with this file.", -1, true); }
+            finally { if (awake.isHeld()) awake.release(); }
         }
     }
 }

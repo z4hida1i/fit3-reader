@@ -14,6 +14,7 @@ def run(*a):
 
 
 shutil.rmtree(T, ignore_errors=True); [os.makedirs(os.path.join(T, d)) for d in ("cls", "data", "shots")]
+import time; t0 = time.time()
 run(os.path.join(JDK, "bin", "javac" + EXE), "-encoding", "UTF-8", "-d", os.path.join(T, "cls"), *[os.path.join(ROOT, "phone", "src", "fit3", "reader", f + ".java") for f in ("Format", "BandFiles", "Extract", "Sync", "Scan")], os.path.join(SIM, "PhoneTest.java"))
 VIEW = sys.argv[1] if len(sys.argv) > 1 else None      # a folder of band files to look at instead of the tests
 if not VIEW: run(os.path.join(JDK, "bin", "java" + EXE), "-cp", os.path.join(T, "cls"), "fit3.reader.PhoneTest", os.path.join(T, "data"))

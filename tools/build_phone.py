@@ -23,7 +23,7 @@ if TEST:
     m = open(MAN).read().replace("</application>", '<activity android:name=".TestActivity" android:exported="true"/></application>').replace("<application ", '<application android:debuggable="true" ')
     MAN = os.path.join(OUT, "AndroidManifest.xml"); open(MAN, "w").write(m)
 run(os.path.join(BT, "aapt2" + EXE), "link", "-I", JAR, "--manifest", MAN, "--java", os.path.join(OUT, "gen"), "--min-sdk-version", "29", "--target-sdk-version", "35",
-    "--version-code", str(int(VER.split(".")[0]) * 100 + int(VER.split(".")[1])), "--version-name", VER, "-o", os.path.join(OUT, "u.apk"), os.path.join(OUT, "res.zip"))
+    "--version-code", str(sum(int(x) * m for x, m in zip((VER + ".0.0").split("."), (10000, 100, 1)))), "--version-name", VER, "-o", os.path.join(OUT, "u.apk"), os.path.join(OUT, "res.zip"))
 src = glob.glob(os.path.join(P, "src", "**", "*.java"), recursive=True) + glob.glob(os.path.join(OUT, "gen", "**", "*.java"), recursive=True)
 if TEST: src.append(os.path.join(ROOT, "tools", "sim", "android", "TestActivity.java"))
 run(java("javac"), "-encoding", "UTF-8", "-source", "11", "-target", "11", "-Xlint:-options", "-nowarn", "-classpath", JAR, "-d", os.path.join(OUT, "cls"), *src)

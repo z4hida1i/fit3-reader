@@ -39,7 +39,7 @@ static void *rd_memset(void *d, int c, size_t n) { u8 *p = (u8 *)d; while (n--) 
 #define RD_AWAKE_MS 120000u        /* the screen is kept on this long after the last touch */
 #define NONE 0xffffffffu
 
-typedef struct { u32 gen, bytes, added; u16 pages; u8 ppc, hw, chunks, kind, flags, pad; char title[44]; } Doc;
+typedef struct { u32 gen, bytes /* of a slot without pages: what it may still hold */, added; u16 pages; u8 ppc, hw, chunks, kind, flags, pad; char title[44]; } Doc;
 typedef struct { u32 magic, crc, clock, count; Doc doc[RD_DOCS]; } IndexFile;
 typedef struct { u32 gen, opened; u16 page; u8 flags, pad; } DocState;
 typedef struct { u32 magic, crc, clock, light; DocState st[RD_DOCS]; } StateFile;
@@ -63,7 +63,7 @@ typedef struct Reader {
     u8 *pix; u16 *pal; u32 w, h, type;          /* the unpacked page; pal: colours of a type 2 page, at the start of its block */
     u32 slot, want, want_open, cur, loaded, mode, dirty, rebuild, zoom, step, controls;
     u32 t_poll, t_touch, t_tap, clean_slot, clean_chunk;
-    i32 ox, oy, pt[2], down_x, down_y, last_x, last_y; u32 drift, lp, pressed, row_lp, jump;
+    i32 ox, oy, pt[2], down_x, down_y, last_x, last_y; u32 drift, lp, pressed, row_lp, jump, hold, held;
     char c_msg[TXT_MAX], c_pos[TXT_MAX];
     Row row[RD_DOCS];
 } Reader;
@@ -287,14 +287,30 @@ static void on_pill(lv_event_t *e) {
 }
 static void on_btn(lv_event_t *e) {
     Reader *r = (Reader *)lv_event_get_user_data(e); lv_obj_t *t = lv_event_get_target(e);
-    if (lv_event_get_code(e) != EV_CLICKED || r->mode != M_READ) return;
+    if (r->mode != M_READ) return;
+    switch (lv_event_get_code(e)) {                                   /* holding < or > runs through the pages (hold_tick); the page is loaded when the finger lifts */
+        case EV_PRESSED: r->hold = r->held = 0; return;
+        case EV_LONG_PRESSED: if (t == r->btn[0] || t == r->btn[3]) { r->hold = t == r->btn[0] ? 1u : 2u; r->held = 1; r->jump = r->cur; } return;
+        case EV_RELEASED: if (r->hold && r->jump != NONE && r->jump != r->cur) r->want = r->jump;
+            if (r->hold) r->jump = NONE;
+            r->hold = 0; return;
+        case EV_PRESS_LOST: if (r->hold) { r->hold = 0; r->jump = NONE; pos_text(r, r->cur); } return;
+        case EV_CLICKED: if (r->held) return;
+            break;
+        default: return;
+    }
     r->t_touch = lv_tick_get(); if (r->t_tap && r->t_touch - r->t_tap < 400u) return;     /* the second tap of a double tap can land on a button that just appeared */
     if (t == r->btn[0]) turn(r, -1); else if (t == r->btn[1]) zoom_to(r, r->zoom / 2u); else if (t == r->btn[2]) zoom_to(r, r->zoom * 2u); else turn(r, 1);
 }
+static void hold_tick(Reader *r) {                                    /* slow for the first pages, then through any document in about seven seconds */
+    u32 n = r->ix.doc[r->slot].pages, s = ++r->held < 12u ? (r->held & 1u) : n / 100u + 1u;
+    if (r->hold == 1u) r->jump = r->jump > s ? r->jump - s : 0; else r->jump = r->jump + s < n ? r->jump + s : n - 1u;
+    r->t_touch = lv_tick_get(); pos_text(r, r->jump);
+}
 static void read_close(Reader *r) {
-    r->mode = M_LIST; r->want = NONE; r->pressed = 0; lv_obj_add_flag(r->page, FL_HIDDEN); page_free(r);
+    r->mode = M_LIST; r->want = r->jump = NONE; r->pressed = r->hold = 0; lv_obj_add_flag(r->page, FL_HIDDEN); page_free(r);
     if (r->dirty) state_save(r);
-    r->rebuild = 1;
+    r->rebuild = 1; r->t_poll = lv_tick_get() - 3000u;                /* the phone may have changed the index meanwhile: read it before cleaning goes on */
 }
 static void read_open(Reader *r, u32 slot) {
     DocState *s = &r->st.st[slot];
@@ -363,6 +379,7 @@ static void index_poll(Reader *r) {
 static void on_tick(lv_timer_t *tm) {
     Reader *r = (Reader *)timer_user_data(tm); u32 now = lv_tick_get();
     if (r->mode == M_READ) {
+        if (r->hold) hold_tick(r);
         if (r->want != NONE) { u32 p = r->want; r->want = NONE; page_show(r, p); }
         if (now - r->t_touch < RD_AWAKE_MS && now - r->t_poll >= 1000u) { r->t_poll = now; keep_screen_on(); }
         return;

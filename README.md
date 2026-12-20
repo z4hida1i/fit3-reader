@@ -24,6 +24,8 @@ Get both files from [Releases](../../releases): `Reader-x.y.f3x` for the band an
 3. Install the APK and allow **Nearby devices**.
 4. In any app choose **Share > Send to band**, or open Fit3 Reader and choose files. Start with something short.
 
+**To update,** install the new files over the old ones. Documents and settings stay.
+
 Let other apps finish their transfers first: the band serves one at a time.
 
 ## What it reads
@@ -44,6 +46,7 @@ The phone draws the letters, so Urdu, Arabic and any other language your phone c
 | Swipe up or left, or tap the right edge | Next page |
 | Swipe down, or tap the left edge | Previous page |
 | Tap the middle | Show page number and zoom buttons |
+| Hold **<** or **>** | Run quickly through the pages |
 | Slide along the page number | Jump anywhere in the document |
 | Double tap | Zoom in or out, then drag to move |
 | Long press | Dark or light page |
@@ -60,7 +63,7 @@ A PDF made of page pictures needs no OCR. Reader keeps it as one document, up to
 - **Scanned pages:** *Clean up* turns grey or yellow paper white and the writing darker. *Leave as they are* keeps the page's own shades, for photos and drawings.
 - **Storage:** 80 MB for a long book.
 
-Keep the band close until the phone says it is done. If the connection breaks, the book has to be sent again from the start.
+Keep the band close until the phone says it is done. If the connection breaks for a moment, the transfer continues by itself.
 
 ## Storage
 
@@ -74,9 +77,9 @@ The phone app has no internet permission, no ads and no tracking. Documents are 
 
 ## Status and limits
 
-- 1.1 works on one real Fit3 with R390XXU0AZA3. It is also tested in a PC simulator and an Android emulator. Sending very large scans to a real band has not been tested yet.
+- 1.1 works on one real Fit3 with R390XXU0AZA3. The changes in 1.1.1 are tested in a PC simulator and an Android emulator, not yet on a real band.
 - This is unofficial software running without a sandbox on modified firmware. Use it at your own risk.
-- If a transfer breaks and the next one fails too, restart the band.
+- If a transfer stops for good, press *Refresh* on the phone and open Reader on the band: the half-sent document is removed and its space freed. If the next transfer fails too, restart the band.
 - Text size is chosen on the phone before sending. The band can only zoom.
 - Not supported: old `.doc`, `.xls` and `.ppt` files, PDFs with a password, files over 60 MB.
 - Photos inside a cleaned scan lose some light tones. Choose *Leave as they are* for those.
