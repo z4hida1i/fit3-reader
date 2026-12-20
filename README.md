@@ -67,6 +67,8 @@ Keep the band close until the phone says it is done. If the connection breaks fo
 
 ## Storage
 
+Scroll below the list on the band to see what your documents take, what everything else takes, and what is free. Uninstalling Reader does **not** delete its documents, so remove them first, then leave the list open until *Looking for leftovers* is gone. If you already uninstalled it, install it again and do the same.
+
 You choose a limit of 20, 40 or 80 MB. When it is full, the documents you opened longest ago go first. Pinned ones stay. At most 20 documents.
 
 A page of text takes about 5 to 10 KB. A dense scanned page takes about 100 to 200 KB. Transfers are slow (fit3-toolkit measured 58 to 70 KB/s), so allow several minutes for a large scan.
@@ -77,7 +79,7 @@ The phone app has no internet permission, no ads and no tracking. Documents are 
 
 ## Status and limits
 
-- 1.1 works on one real Fit3 with R390XXU0AZA3. The changes in 1.1.1 are tested in a PC simulator and an Android emulator, not yet on a real band.
+- 1.1 works on one real Fit3 with R390XXU0AZA3. The changes since then are tested in a PC simulator and an Android emulator, not yet on a real band.
 - This is unofficial software running without a sandbox on modified firmware. Use it at your own risk.
 - If a transfer stops for good, press *Refresh* on the phone and open Reader on the band: the half-sent document is removed and its space freed. If the next transfer fails too, restart the band.
 - Text size is chosen on the phone before sending. The band can only zoom.

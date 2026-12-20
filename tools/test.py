@@ -14,15 +14,17 @@ def run(*a):
 
 
 shutil.rmtree(T, ignore_errors=True); [os.makedirs(os.path.join(T, d)) for d in ("cls", "data", "shots")]
-import time; t0 = time.time()
 run(os.path.join(JDK, "bin", "javac" + EXE), "-encoding", "UTF-8", "-d", os.path.join(T, "cls"), *[os.path.join(ROOT, "phone", "src", "fit3", "reader", f + ".java") for f in ("Format", "BandFiles", "Extract", "Sync", "Scan")], os.path.join(SIM, "PhoneTest.java"))
 VIEW = sys.argv[1] if len(sys.argv) > 1 else None      # a folder of band files to look at instead of the tests
-if not VIEW: run(os.path.join(JDK, "bin", "java" + EXE), "-cp", os.path.join(T, "cls"), "fit3.reader.PhoneTest", os.path.join(T, "data"))
+phone = None if VIEW else subprocess.Popen([os.path.join(JDK, "bin", "java" + EXE), "-cp", os.path.join(T, "cls"), "fit3.reader.PhoneTest", os.path.join(T, "data")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")      # while the band app is compiled
 ui = open(os.path.join(B, "ui.h")).read().replace("#define F(addr, ret, args) ((ret (*) args)(addr | 1))", "#define F(addr, ret, args) ((ret (*) args)sim_fn(addr))")
 ui = re.sub(r"\(\*\(const void \*const \*\)\(0x2010b0e0 \+ 4 \* \(i\)\)\)", "((const void *)(u32)(i))", ui); assert "sim_fn" in ui and "0x2010b0e0" not in ui      # a font is its number here
 open(os.path.join(T, "ui_sim.h"), "w").write(ui); open(os.path.join(T, "reader_sim.c"), "w").write(open(os.path.join(B, "reader.c")).read().replace('#include "ui.h"', ""))
 run(os.path.join(NDK, "clang" + EXE), "--target=wasm32", "-O1", "-std=gnu11", "-ffreestanding", "-fno-builtin", "-nostdlib", "-nostdinc", "-isystem", glob.glob(os.path.join(NDK, "..", "lib", "clang", "*", "include"))[0], "-I", T, "-I", B, "-I", os.path.join(B, "include"),
     "-Wall", "-Wno-unused-function", '-DRD_VERSION="%s"' % open(os.path.join(ROOT, "VERSION")).read().strip(), "-Wl,--no-entry", "-Wl,--initial-memory=%d" % (20 << 20), "-Wl,-z,stack-size=8192", "-Wl,--stack-first", os.path.join(SIM, "sim.c"), "-o", os.path.join(T, "sim.wasm"))
+if phone:
+    print(phone.communicate()[0], end="")
+    if phone.returncode: sys.exit("phone tests failed")
 node = lambda part: subprocess.Popen(["node", os.path.join(SIM, "sim.mjs"), os.path.join(T, "sim.wasm"), VIEW or os.path.join(T, "data"), os.path.join(T, "shots"), part], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
 jobs = [node(p) for p in (["view"] if VIEW else ["main", "d0", "d1", "d2", "d3"])]; outs = [j.communicate()[0] for j in jobs]; print("".join(outs), end="")      # side by side: none writes what another reads
 if any(j.returncode for j in jobs): sys.exit("band tests failed")
@@ -46,6 +48,6 @@ def draw(name):
                         d.text((x + (w - d.textlength(line, font=f)) / 2 if e["align"] == 2 else x, yy - 3), line, font=f, fill=rgb(e["tcolor"])); yy += round(SIZES[e["font"]] * 1.17); line = word or ""
                     else: line = t
     return im
-names = ["v%d" % i for i in range(len(json.load(open(os.path.join(T, "shots", "names.json")))))] if VIEW else ["list", "text", "controls", "light", "pdf", "zoom", "picture", "delete"]; sheet = Image.new("RGB", (4 * 276 + 20, (len(names) + 3) // 4 * 422 + 20), (70, 76, 80))
+names = ["v%d" % i for i in range(len(json.load(open(os.path.join(T, "shots", "names.json")))))] if VIEW else ["list", "text", "controls", "light", "pdf", "zoom", "picture", "delete", "space"]; sheet = Image.new("RGB", (4 * 276 + 20, (len(names) + 3) // 4 * 422 + 20), (70, 76, 80))
 for i, n in enumerate(names): sheet.paste(draw(n), (20 + i % 4 * 276, 20 + i // 4 * 422))
 sheet.save(os.path.join(ROOT, "build", "view.png" if VIEW else "screens.png"))

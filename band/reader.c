@@ -45,7 +45,9 @@ typedef struct { u32 gen, opened; u16 page; u8 flags, pad; } DocState;
 typedef struct { u32 magic, crc, clock, light; DocState st[RD_DOCS]; } StateFile;
 #define DOC_BUSY 2u                /* Doc.flags: the phone is writing this slot, hands off */
 #define ST_DELETED 1u
-#define ST_CLEANED 2u
+#define ST_CLEANED 2u              /* told to the phone */
+#define ST_SWEPT 4u                /* every possible file of the slot was looked at (since 1.1.2; before, only the recorded ones) */
+#define RD_CHUNKS 250u             /* the most files a slot can have */
 #define MAGIC_INDEX 0x31584452u    /* "RDX1" */
 #define MAGIC_STATE 0x31534452u    /* "RDS1" */
 #define MAGIC_CHUNK 0x31434452u    /* "RDC1" */
@@ -58,11 +60,11 @@ struct Reader;
 typedef struct { struct Reader *r; u32 slot; } Row;
 typedef struct Reader {
     IndexFile ix, probe; StateFile st;
-    lv_obj_t *box, *sheet, *sheet_t, *page, *image, *msg, *bar, *pill, *pos, *btn[4];
+    lv_obj_t *box, *sheet, *sheet_t, *page, *image, *msg, *bar, *pill, *pos, *btn[4], *sp[3];
     lv_timer_t *timer; Icon dsc; u16 *frame;
     u8 *pix; u16 *pal; u32 w, h, type;          /* the unpacked page; pal: colours of a type 2 page, at the start of its block */
     u32 slot, want, want_open, cur, loaded, mode, dirty, rebuild, zoom, step, controls;
-    u32 t_poll, t_touch, t_tap, clean_slot, clean_chunk;
+    u32 t_poll, t_touch, t_tap, clean_slot, clean_chunk, t_hold, hold_clean, freed;
     i32 ox, oy, pt[2], down_x, down_y, last_x, last_y; u32 drift, lp, pressed, row_lp, jump, hold, held;
     char c_msg[TXT_MAX], c_pos[TXT_MAX];
     Row row[RD_DOCS];
@@ -340,9 +342,10 @@ static void on_delete(lv_event_t *e) {
     Reader *r = (Reader *)lv_event_get_user_data(e); if (lv_event_get_code(e) != EV_CLICKED || r->mode != M_SHEET) return;
     r->st.st[r->slot].flags = ST_DELETED; state_save(r); r->clean_slot = 0; r->clean_chunk = 0; r->rebuild = 1; sheet_close(r);
 }
+static void space_show(Reader *r);
 static void list_build(Reader *r) {
     u32 i, k, best, y = 4, done = 0; lv_obj_t *c; char t[40], *o;
-    lv_obj_clean(r->box); lv_obj_scroll_to_y(r->box, 0, 0); r->rebuild = 0;
+    r->sp[0] = 0; lv_obj_clean(r->box); lv_obj_scroll_to_y(r->box, 0, 0); r->rebuild = 0;
     for (k = 0; k < RD_DOCS; k++) {
         best = RD_DOCS; for (i = 0; i < RD_DOCS; i++) if (!(done & (1u << i)) && doc_live(r, i) && (best == RD_DOCS || doc_rank(r, i) > doc_rank(r, best))) best = i;
         if (best == RD_DOCS) break;
@@ -353,23 +356,66 @@ static void list_build(Reader *r) {
         mk_text(c, 14, 66, 220, ROBOTO_MEDIUM(10), C_MUTED, ALIGN_LEFT, t);
         y += 102u;
     }
-    if (!k) mk_text(r->box, 16, 90, 224, FT_SMALL, C_MUTED, ALIGN_CENTER, "Nothing here yet.\n\nOn your phone, share a file to Fit3 Reader.");
-    else { c = mk_box(r->box, 0, (i32)y, 10, 40, 0, C_BLACK); lv_obj_clear_flag(c, FL_CLICKABLE); }                        /* room below the last row */
+    if (!k) { mk_text(r->box, 16, 40, 224, FT_SMALL, C_MUTED, ALIGN_CENTER, "Nothing here yet.\n\nOn your phone, share a file to Fit3 Reader."); y = 220; }
+    for (i = 0; i < 3u; i++) r->sp[i] = mk_text(r->box, 18, (i32)(y + (i ? 30u + i * 24u : 6u)), 224, ROBOTO_MEDIUM(10), C_MUTED, ALIGN_LEFT, "");
+    c = mk_box(r->box, 0, (i32)y + 102, 10, 40, 0, C_BLACK); lv_obj_clear_flag(c, FL_CLICKABLE);                          /* room below the last row */
+    space_show(r);
 }
 
-/* ---- cleaning: empties the chunk files a document that is gone left behind, one file per tick ---- */
+/* ---- storage: what Reader's documents take, and everything else on /user. Read-only calls that Fit3-Workbench's Space probe makes, behind its check that this is the firmware they belong to ---- */
+#ifndef FW_WORD
+#define FW_WORD(a) (*(volatile u32 *)(a))
+#endif
+#define fs_free(p) F(0x2c29b792, long long, (const char *))(p)
+#define fs_total(p) F(0x2c29b858, long long, (const char *))(p)
+static int fs_known(void) {
+    return FW_WORD(0x2c29b790u) == 0x4601bfa3u && FW_WORD(0x2c29b794u) == 0xf7ff2000u && FW_WORD(0x2c29b858u) == 0x20004601u && FW_WORD(0x2c29b85cu) == 0xbf9ef7ffu
+        && (FW_WORD(0x2c2a32d8u) >> 16) == 0xb570u && (FW_WORD(0x2c2a32dcu) & 0xffffu) == 0x4604u;
+}
+static int space(u32 *avail, u32 *total) {
+    long long f, t; if (!fs_known()) return 0;
+    f = fs_free("/user"); t = fs_total("/user"); if (f < 0 || t < 1000 || f > t || t > 0xffffffffll) return 0;
+    *avail = (u32)f; *total = (u32)t; return 1;
+}
+static char *put_mb(char *o, u32 n) { n = (n + 50000u) / 100000u; o = putn(o, n / 10u, 1); o = put(o, "."); o = putn(o, n % 10u, 1); return put(o, " MB"); }
+static void space_show(Reader *r) {
+    char t[64], *o; u32 i, f, all, docs = 0; if (!r->sp[0]) return;
+    for (i = 0; i < RD_DOCS; i++) if (doc_live(r, i)) docs += r->ix.doc[i].bytes;
+    o = put(t, "Documents "); o = put_mb(o, docs);
+    if (space(&f, &all)) {
+        o = put(o, "\nOther "); o = put_mb(o, all - f > docs ? all - f - docs : 0); lv_label_set_text(r->sp[0], t);
+        o = put(t, "Free "); o = put_mb(o, f); o = put(o, " ("); o = putn(o, (all - f) / (all / 100u), 1); put(o, "% used)"); lv_label_set_text(r->sp[1], t);
+    } else { lv_label_set_text(r->sp[0], t); lv_label_set_text(r->sp[1], ""); }
+    t[0] = 0; if (r->ix.magic && r->clean_slot < RD_DOCS) { o = put(t, "Looking for leftovers "); o = putn(o, r->clean_slot * 5u, 1); put(o, "%"); }
+    else if (r->freed) { o = put(t, "Freed "); put_mb(o, r->freed); }
+    lv_label_set_text(r->sp[2], t);
+}
+
+/* ---- cleaning: empties the chunk files a document that is gone left behind. Every possible file of a slot is tried once, whatever the index says was used:
+ * a transfer that broke may have been forgotten since, and the files outlive removing the app. ---- */
 static void clean_tick(Reader *r) {
-    u32 s; const Doc *d; DocState *t; char path[28]; i32 fd;
-    for (; r->clean_slot < RD_DOCS; r->clean_slot++, r->clean_chunk = 0) {
+    u32 s, n = 0, t0 = lv_tick_get(), was = r->clean_slot; const Doc *d; DocState *t; char path[28]; i32 fd, k; int a; u32 f0, f1, all;
+    if (was >= RD_DOCS) return;
+    while (r->clean_slot < RD_DOCS) {
         s = r->clean_slot; d = &r->ix.doc[s]; t = &r->st.st[s];
-        if ((t->flags & ST_CLEANED) || (d->flags & DOC_BUSY)) continue;
+        if ((t->flags & ST_SWEPT) || (d->flags & DOC_BUSY)) { r->clean_slot++; r->clean_chunk = 0; continue; }
         if (!(t->flags & ST_DELETED) && d->pages && r->clean_chunk < d->chunks) r->clean_chunk = d->chunks;
-        if (r->clean_chunk >= d->hw) { t->flags |= ST_CLEANED; r->dirty = 1; continue; }
-        rd_chunk_path(path, s, r->clean_chunk++); fd = f_open(path, "r");
-        if (fd >= 0) { u8 b; i32 k = f_read(fd, &b, 1); f_close(fd); if (k == 1) { fd = f_open(path, "w"); if (fd >= 0) f_close(fd); } }
-        return;
+        if (r->clean_chunk >= RD_CHUNKS) { t->flags |= ST_CLEANED | ST_SWEPT; r->dirty = 1; r->clean_slot++; r->clean_chunk = 0; continue; }
+        if (n >= 16u || lv_tick_get() - t0 > 15u) break;              /* the rest at the next tick */
+        rd_chunk_path(path, s, r->clean_chunk); fd = f_open(path, "r"); n++;
+        if (fd >= 0) {
+            u8 b; k = f_read(fd, &b, 1); f_close(fd); n += 3u;
+            if (k == 1) {                                             /* the phone says in the index which slot it writes before it writes: look again right before emptying a file */
+                if (!blob_load(RD_INDEX, &r->probe, sizeof r->probe) || r->probe.crc != r->ix.crc || !index_ok(&r->probe)) { r->t_hold = t0; r->hold_clean = 1; break; }
+                a = space(&f0, &all); fd = f_open(path, "w"); if (fd >= 0) f_close(fd);
+                if (a && space(&f1, &all) && f1 > f0) r->freed += f1 - f0;
+                r->clean_chunk++; break;
+            }
+        }
+        r->clean_chunk++;
     }
-    if (r->dirty) state_save(r);                                      /* once, after the last slot */
+    if (r->clean_slot >= RD_DOCS && r->dirty) state_save(r);          /* once, after the last slot */
+    if (r->clean_slot != was) space_show(r);
 }
 static void index_poll(Reader *r) {
     if (!blob_load(RD_INDEX, &r->probe, sizeof r->probe) || (r->probe.magic == r->ix.magic && r->probe.crc == r->ix.crc) || !index_ok(&r->probe)) return;
@@ -388,6 +434,7 @@ static void on_tick(lv_timer_t *tm) {
     if (r->want_open != NONE) { u32 s = r->want_open; r->want_open = NONE; read_open(r, s); return; }
     if (now - r->t_poll >= 3000u) { r->t_poll = now; index_poll(r); }                     /* something new from the phone? */
     if (r->rebuild) { list_build(r); return; }
+    if (r->hold_clean) { if (now - r->t_hold < 3500u) return; r->hold_clean = 0; }        /* the index is changing: index_poll comes first */
     if (r->ix.magic) clean_tick(r);
 }
 

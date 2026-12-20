@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.2
+- **Fixed:** space could stay used after a broken transfer when another file was sent before updating to 1.1.1. Reader on the band now looks through every place a document can leave files, once, and empties what does not belong to a listed document.
+- **See your storage:** below the list on the band: your documents, everything else, what is free, and how much was freed.
+
+Only the band app changed. Documents and settings stay.
+
 ## 1.1.1
 - **Broken transfers continue** where they stopped when the connection returns, instead of starting over. The phone tries several times by itself.
 - **Fixed:** a half-sent document could keep taking space on the band for ever. Its space is now freed, also when it was left behind by 1.1: connect once from the phone (Refresh), then open Reader on the band.

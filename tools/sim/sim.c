@@ -12,6 +12,8 @@ extern void js_count(int) IMP(count);                     /* 0 vibration, 1 keep
 extern void js_fail(int) IMP(fail);                       /* a broken rule: stops the test */
 void *sim_fn(unsigned addr);
 #define SIM 1
+extern unsigned js_fw(unsigned) IMP(fw); extern double js_space(int) IMP(space);
+#define FW_WORD(a) js_fw(a)
 #include "ui_sim.h"
 #undef APP_EXPORT
 #define APP_EXPORT(id, nm, ic, cr, bk, de) static const App the_app = { nm, 0, cr, bk, de };
@@ -90,8 +92,11 @@ static void s_rad(lv_obj_t *o, i32 v, u32 s) { (void)s; O(o)->radius = v; }
 static void s_tcol(lv_obj_t *o, u16 c, u32 s) { (void)s; O(o)->tcolor = c; }
 static void s_font(lv_obj_t *o, const void *f, u32 s) { (void)s; O(o)->font = (i32)f; }
 static void s_align(lv_obj_t *o, u32 a, u32 s) { (void)s; O(o)->align = (i32)a; }
+static long long s_free_sp(const char *p) { (void)p; return (long long)js_space(0); }
+static long long s_total_sp(const char *p) { (void)p; return (long long)js_space(1); }
 void *sim_fn(unsigned a) {
     switch (a) {
+    case 0x2c29b792: return s_free_sp; case 0x2c29b858: return s_total_sp;
     case 0x2c27cb84: return s_create; case 0x2c28de90: return s_label; case 0x2c2905ac: return s_img; case 0x2c27b1e8: return s_clean; case 0x2c277b2c: return s_size; case 0x2c277a5c: return s_width;
     case 0x2c277a24: return s_pos; case 0x2c27cbb8: return s_addf; case 0x2c27cc5c: return s_clrf; case 0x2c27be64: return s_scroll; case 0x2c27b5c8: return s_bar; case 0x2c27d9cc: return s_addcb;
     case 0x2c27d988: return s_code; case 0x2c27d980: return s_target; case 0x2c27d994: return s_ud; case 0x2c28e98c: return s_text; case 0x2c29064c: return s_src; case 0x2c28a3f0: return s_timer;
